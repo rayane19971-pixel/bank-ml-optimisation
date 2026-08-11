@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import joblib
 import os
+import json
 import matplotlib.pyplot as plt
 import seaborn as sns
 
@@ -18,13 +19,13 @@ st.set_page_config(
 st.markdown("""
 <style>
     .main-header {
-        font-size: 2.3rem;
-        font-weight: 700;
+        font-size: 2.2rem;
+        font-weight: 800;
         color: #1E3A8A;
         margin-bottom: 0.2rem;
     }
     .sub-header {
-        font-size: 1.1rem;
+        font-size: 1.05rem;
         color: #4B5563;
         margin-bottom: 1.5rem;
     }
@@ -82,7 +83,7 @@ st.markdown('<div class="sub-header">Système d\'aide à la décision par Machin
 with st.sidebar:
     st.image("https://img.icons8.com/color/96/bank-building.png", width=80)
     st.title("📌 Vue d'ensemble")
-    st.info("Ce modèle prédit la probabilité qu'un client souscrive à une offre bancaire **SANS** utiliser la durée d'appel (*Data Leakage Prevention*).")
+    st.info("Ce modèle prédit la probabilité qu'un client souscrive à une offre bancaire **SANS** utiliser la durée d'appel (*Prévention du Data Leakage*).")
     
     st.subheader("⚡ Performances Modèle")
     col_sb1, col_sb2 = st.columns(2)
@@ -151,17 +152,17 @@ with tab1:
             'poutcome': poutcome
         }])
         
-        # Encoding One-Hot identique à l'entraînement
-        input_encoded = pd.get_dummies(input_data)
+        # Encodage One-Hot complet (avec dtype=int)
+        input_encoded = pd.get_dummies(input_data, drop_first=False, dtype=int)
         
-        # Alignement strict des colonnes avec le modèle
-        full_encoded = pd.DataFrame(0, index=[0], columns=feature_names)
+        # Alignement strict avec toutes les colonnes attendues par le modèle
+        full_encoded = pd.DataFrame(0, index=[0], columns=feature_names, dtype=int)
         for col in input_encoded.columns:
             if col in full_encoded.columns:
-                full_encoded[col] = input_encoded[col].values
+                full_encoded[col] = input_encoded[col].values.astype(int)
                 
-        # Prédiction
-        prob = model.predict_proba(full_encoded)[0, 1]
+        # Prédiction des probabilités via Random Forest
+        prob = float(model.predict_proba(full_encoded)[0, 1])
         prob_pct = prob * 100
         
         st.divider()
@@ -171,78 +172,55 @@ with tab1:
         
         with res_col1:
             st.metric(label="Probabilité de souscription", value=f"{prob_pct:.1f} %")
-            st.progress(prob)
+            st.progress(min(1.0, max(0.0, prob)))
             
         with res_col2:
-            if prob_pct >= 55.0:
+            if prob_pct >= 50.0:
                 st.markdown(f"""
                 <div class="high-priority">
-                    <h3>🟢 PRIORITÉ HAUTE — Prospect très favorable</h3>
-                    <p>Ce client présente un profil fortement réceptif. <b>Recommandation :</b> Déclencher un appel prioritaire avec une proposition personnalisée.</p>
+                    <h3>🟢 PRIORITÉ HAUTE — Prospect très favorable ({prob_pct:.1f} %)</h3>
+                    <p>Ce client présente un profil fortement réceptif. <b>Recommandation :</b> Déclencher un appel prioritaire avec une proposition personnalisée de dépôt à terme.</p>
                 </div>
                 """, unsafe_allow_html=True)
-            elif prob_pct >= 35.0:
+            elif prob_pct >= 30.0:
                 st.markdown(f"""
                 <div class="medium-priority">
-                    <h3>🟡 PRIORITÉ MOYENNE — Prospect hésitant</h3>
-                    <p>Ce client a un potentiel modéré. <b>Recommandation :</b> Envoyer un e-mail/SMS d'information avant un éventuel relance téléphonique.</p>
+                    <h3>🟡 PRIORITÉ MOYENNE — Prospect potentiel ({prob_pct:.1f} %)</h3>
+                    <p>Ce client a un potentiel modéré. <b>Recommandation :</b> Envoyer un e-mail/SMS d'information avant une éventuelle relance téléphonique.</p>
                 </div>
                 """, unsafe_allow_html=True)
             else:
                 st.markdown(f"""
                 <div class="low-priority">
-                    <h3>🔴 PRIORITÉ BASSE — Faible probabilité</h3>
-                    <p>La probabilité de conversion est très faible. <b>Recommandation :</b> Ne pas solliciter par téléphone pour optimiser le budget marketing.</p>
+                    <h3>🔴 PRIORITÉ BASSE — Prospect peu réceptif ({prob_pct:.1f} %)</h3>
+                    <p>La probabilité de conversion est faible. <b>Recommandation :</b> Ne pas solliciter par téléphone pour optimiser le budget et le temps des conseillers.</p>
                 </div>
                 """, unsafe_allow_html=True)
-                
-        # Calculateur de ROI Financier
-        st.markdown("---")
-        st.subheader("💰 Calculateur d'Impact Financier (ROI Marketing)")
-        roi_col1, roi_col2, roi_col3 = st.columns(3)
-        cost_per_call = roi_col1.number_input("Coût moyen d'un appel téléphonique (€)", value=5.0, step=1.0)
-        margin_per_contract = roi_col2.number_input("Gain net moyen par souscription (€)", value=120.0, step=10.0)
-        
-        expected_gain = (prob * margin_per_contract) - cost_per_call
-        roi_col3.metric("Gain net espéré par cet appel", f"{expected_gain:+.2f} €", delta_color="normal")
 
 with tab2:
-    st.subheader("📊 Variables les plus influentes dans la prise de décision")
-    st.write("Ce graphique montre les 10 caractéristiques qui pèsent le plus dans les prédictions du modèle Random Forest.")
+    st.subheader("📊 Facteurs influençant le plus les décisions de souscription")
     
-    fig, ax = plt.subplots(figsize=(10, 5))
-    df_imp = pd.DataFrame(list(feature_importance.items()), columns=['Variable', 'Importance']).sort_values('Importance', ascending=True)
-    
-    ax.barh(df_imp['Variable'], df_imp['Importance'], color='#1E3A8A')
-    ax.set_xlabel("Niveau d'importance relatif")
-    ax.set_title("Top 10 des facteurs prédictifs (Random Forest Optimisé)")
-    plt.tight_layout()
-    st.pyplot(fig)
-    
-    st.markdown("""
-    #### 💡 Insights clés :
-    - **`poutcome_success`** (Succès lors de la dernière campagne) est l'un des indicateurs les plus puissants.
-    - **`balance`** (Solde bancaire) et **`age`** influencent fortement l'appétence financière.
-    - **`housing_yes`** (Avoir un crédit immo) réduit la capacité d'épargne disponible pour un dépôt à terme.
-    """)
+    if feature_importance:
+        fi_df = pd.DataFrame(list(feature_importance.items()), columns=['Caractéristique', 'Importance']).sort_values('Importance', ascending=True)
+        
+        fig, ax = plt.subplots(figsize=(10, 5))
+        sns.barplot(data=fi_df, x='Importance', y='Caractéristique', palette='Blues_r', ax=ax)
+        ax.set_title("Top 10 des variables les plus déterminantes (Random Forest)")
+        ax.set_xlabel("Poids d'importance dans le modèle")
+        st.pyplot(fig)
+    else:
+        st.info("Aucune importance de variable disponible.")
 
 with tab3:
-    st.subheader("⚙️ Pourquoi avoir supprimé la variable `duration` ?")
-    st.warning("""
-    **Concept majeur : Détection et correction de Data Leakage (Fuite de données)**
+    st.subheader("⚙️ Détails Techniques & Métriques de Validation")
+    st.write("Ce modèle a été entraîné sur le jeu de données **Bank Marketing (UCI)** en supprimant volontairement la durée d'appel (`duration`) afin d'éviter tout *Data Leakage* avant l'appel réel.")
     
-    Dans le jeu de données initial, la variable `duration` (durée de l'appel téléphonique) semblait être la plus prédictive.
-    Cependant, **la durée d'un appel n'est connue qu'APRÈS l'appel**.
-    - Utiliser `duration` pour décider *qui appeler* est impossible en conditions réelles.
-    - Conserver cette variable créerait une fausse illusion de précision (90%+) qui s'effondrerait en production.
-    - **Solution appliquée :** La variable `duration` a été supprimée, et le modèle a été ré-optimisé avec `class_weight='balanced'` et `RandomizedSearchCV` pour maintenir une grande valeur opérationnelle.
-    """)
-    
-    st.subheader("📊 Matrice de Confusion sur le jeu de test")
-    cm = metrics['confusion_matrix']
-    fig_cm, ax_cm = plt.subplots(figsize=(6, 4))
-    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=['Non Souscrit', 'Souscrit'], yticklabels=['Non Souscrit', 'Souscrit'], ax=ax_cm)
-    ax_cm.set_ylabel('Réalité')
-    ax_cm.set_xlabel('Prédiction Modèle')
-    ax_cm.set_title('Matrice de Confusion')
-    st.pyplot(fig_cm)
+    col_t1, col_t2 = st.columns(2)
+    with col_t1:
+        st.json(metrics)
+    with col_t2:
+        st.markdown("""
+        ### 💡 Pourquoi avoir supprimé la variable `duration` ?
+        Dans le dataset d'origine, la durée de la communication (`duration`) est très fortement corrélée avec la souscription (un appel long signifie presque toujours un accord).
+        Cependant, **au moment où la banque cible un prospect, la durée d'appel n'est pas encore connue**. Conserver cette variable créerait un problème majeur de **Data Leakage** qui fausserait totalement le modèle en production.
+        """)

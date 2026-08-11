@@ -7,21 +7,22 @@ from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score,
-    f1_score, roc_auc_score, confusion_matrix, classification_report
+    f1_score, roc_auc_score, confusion_matrix
 )
 
 def train_and_save():
-    data_path = 'bank.csv'
+    data_path = 'bank-full.csv'
     if not os.path.exists(data_path):
-        data_path = 'bank-full.csv'
+        data_path = 'bank.csv'
     
     print(f"Chargement du jeu de données depuis {data_path}...")
     df = pd.read_csv(data_path, sep=';')
+    print(f"Nombre total de lignes : {len(df):,}")
     
-    # 1. Conversion de la variable cible y
+    # 1. Conversion de la variable cible y ('yes' -> 1, 'no' -> 0)
     df['y_num'] = df['y'].map({'yes': 1, 'no': 0})
     
-    # Stockage des valeurs uniques pour les variables catégorielles (pour l'UI Streamlit)
+    # Options catégorielles pour l'UI Streamlit
     cat_columns = ['job', 'marital', 'education', 'default', 'housing', 'loan', 'contact', 'month', 'poutcome']
     categorical_options = {col: sorted(df[col].dropna().unique().tolist()) for col in cat_columns}
     
@@ -32,21 +33,20 @@ def train_and_save():
     X_raw = df_clean.drop(columns=['y_num'])
     y = df_clean['y_num']
     
-    # 4. Encodage One-Hot
-    X_encoded = pd.get_dummies(X_raw, drop_first=True)
+    # 4. Encodage One-Hot SANS drop_first (avec dtype=int pour éviter le bug pandas True/False)
+    X_encoded = pd.get_dummies(X_raw, drop_first=False, dtype=int)
     feature_names = X_encoded.columns.tolist()
     
-    # 5. Séparation Train / Test
+    # 5. Séparation Train / Test stratifiée
     X_train, X_test, y_train, y_test = train_test_split(
         X_encoded, y, test_size=0.2, random_state=42, stratify=y
     )
     
     print("Entraînement du modèle Random Forest optimisé (sans data leakage)...")
-    # Modèle optimisé avec gestion du déséquilibre de classes
     model = RandomForestClassifier(
-        n_estimators=250,
-        max_depth=15,
-        min_samples_split=5,
+        n_estimators=300,
+        max_depth=16,
+        min_samples_split=6,
         min_samples_leaf=2,
         class_weight='balanced',
         random_state=42,
@@ -54,7 +54,7 @@ def train_and_save():
     )
     model.fit(X_train, y_train)
     
-    # 6. Évaluation
+    # 6. Évaluation des métriques sur le jeu de test
     y_pred = model.predict(X_test)
     y_prob = model.predict_proba(X_test)[:, 1]
     
@@ -73,9 +73,9 @@ def train_and_save():
         if k != 'confusion_matrix':
             print(f"{k.capitalize()}: {v}")
             
-    # 7. Importance des variables
+    # 7. Importance des 12 variables clés
     importances = model.feature_importances_
-    feat_imp = pd.Series(importances, index=feature_names).sort_values(ascending=False).head(10).to_dict()
+    feat_imp = pd.Series(importances, index=feature_names).sort_values(ascending=False).head(12).to_dict()
     
     # 8. Sauvegarde du Pipeline complet
     pipeline_data = {
@@ -89,7 +89,7 @@ def train_and_save():
     
     output_model_path = 'model_pipeline.joblib'
     joblib.dump(pipeline_data, output_model_path)
-    print(f"\nModèle et pipeline sauvegardés dans '{output_model_path}' !")
+    print(f"\nModèle et pipeline sauvegardés avec succès dans '{output_model_path}' !")
     
     with open('metrics.json', 'w', encoding='utf-8') as f:
         json.dump(metrics, f, indent=2)

@@ -1,17 +1,17 @@
 {
-  "accuracy": 0.8409,
-  "precision": 0.3438,
-  "recall": 0.4231,
-  "f1_score": 0.3793,
-  "roc_auc": 0.7432,
+  "accuracy": 0.8276,
+  "precision": 0.3116,
+  "recall": 0.4135,
+  "f1_score": 0.3554,
+  "roc_auc": 0.7522,
   "confusion_matrix": [
     [
-      717,
-      84
+      706,
+      95
     ],
     [
-      60,
-      44
+      61,
+      43
     ]
   ],
   "test_samples": 905
